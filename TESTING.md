@@ -129,7 +129,42 @@ colima start --vm-type vz --mount-type virtiofs --cpu 4 --memory 8
 ```
 
 ### 2. Build and Run the Worker
-Once Colima is running, you can build and run the container as usual:
+
+#### Option A: Using `worker/test_worker_local.sh` (Recommended)
+
+The `worker/test_worker_local.sh` script automates copying `VERSION.txt`, building the `amr-worker-local` image, and running the container on port `8080` with your GCP Application Default Credentials and environment variables:
+
+```bash
+# 1. Authenticate and load environment variables from the repo root
+gcloud auth application-default login
+source set_variables.sh
+
+# 2. Build and start the worker container
+cd worker/
+./test_worker_local.sh
+```
+
+What the script does:
+- Verifies that `PROJECT_ID`, `BUCKET_NAME`, and `OUTPUT_BUCKET` are set.
+- Copies `../VERSION.txt` into `worker/` and builds the `amr-worker-local` Docker image.
+- Starts `amr-worker-local` (`--rm -it`) on `http://localhost:8080`, mounting `$HOME/.config/gcloud/application_default_credentials.json` read-only at `/tmp/keys/adc.json`.
+- Press `Ctrl+C` to stop and remove the container.
+
+Once running, you can test it from another terminal:
+- Send a mock Pub/Sub job payload using `worker/send_test_job.sh` (after running `source set_variables.sh`):
+  ```bash
+  cd worker/
+  ./send_test_job.sh [JOB_ID] [JOB_NAME]
+  ```
+- Or open a shell inside the running container to inspect installed tools (such as `amrrules`):
+  ```bash
+  docker exec -it amr-worker-local bash
+  amrrules --list-organisms
+  ```
+
+#### Option B: Manual Docker commands
+
+Once Colima is running, you can also build and run the container manually:
 
 ```bash
 # Build the worker image
