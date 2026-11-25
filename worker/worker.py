@@ -522,8 +522,8 @@ def diagnose_amrfinder_failure(
             gff_label = filenames.get("gff") or (os.path.basename(gff_input) if gff_input else "GFF file")
             return _format_summary(
                 "GFF file contains embedded FASTA sequences",
-                f"The GFF annotation file '{gff_label}' includes an embedded '##FASTA' sequence section, which AMRFinderPlus cannot parse as GFF3 annotation rows.",
-                "Remove the '##FASTA' section and everything after it from your GFF file (for example, Prokka GFF files often append contigs at the end), and verify that 'Annotation format' matches your annotation tool.",
+                f"The GFF annotation file '{gff_label}' includes an embedded '##FASTA' sequence section, which AMRFinderPlus cannot parse as GFF3 annotation rows with the current annotation format.",
+                "Verify that 'Annotation format' matches your annotation tool, or remove the '##FASTA' section and everything after it from your GFF file (for example, Prokka GFF files often append contigs at the end).",
             )
         detail = sanitized_error or "Malformed GFF3 line."
         return _format_summary(

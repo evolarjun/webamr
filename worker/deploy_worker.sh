@@ -39,7 +39,7 @@ gcloud run deploy amr-worker \
   --region $REGION \
   --no-allow-unauthenticated \
   --timeout 1200 \
-  --memory 4Gi \
+  --memory 3Gi \
   --cpu 2 \
   --set-env-vars PROJECT_ID=$PROJECT_ID,OUTPUT_BUCKET=$OUTPUT_BUCKET \
   --concurrency 1 \
