@@ -28,7 +28,7 @@
       <a href="/docs">Documentation</a>
     </div>
     <div class="header-version-bar">
-      AMRFinderPlus <a id="software-version-link" href="https://github.com/ncbi/amr/releases/tag/amrfinder_v{{ software_version }}" target="_blank" rel="noopener"><code>v<span id="software-version-text">{{ software_version }}</span></code></a> database version <span id="database-version-container">{% if database_version and database_version not in ['unknown', 'pending', 'Run job to refresh', 'Error retrieving version'] %}<a id="database-version-link" href="https://ftp.ncbi.nlm.nih.gov/pathogen/Antimicrobial_resistance/AMRFinderPlus/database/latest/changelogs/{{ database_version }}.txt" target="_blank" rel="noopener"><code><span id="database-version-text">{{ database_version }}</span></code></a>{% else %}<code><span id="database-version-text">{{ database_version }}</span></code>{% endif %}</span> | AMRrules <code>v<span id="amrrules-version-text">{{ amrrules_version }}</span></code>
+      AMRFinderPlus <span id="software-version-container">{% if software_version and software_version not in ['unknown', 'pending', 'Run job to refresh', 'Error retrieving version'] %}<a id="software-version-link" href="https://github.com/ncbi/amr/releases/tag/amrfinder_v{{ software_version }}" target="_blank" rel="noopener"><code>v<span id="software-version-text">{{ software_version }}</span></code></a>{% else %}<code><span id="software-version-text">{{ software_version }}</span></code>{% endif %}</span> database version <span id="database-version-container">{% if database_version and database_version not in ['unknown', 'pending', 'Run job to refresh', 'Error retrieving version'] %}<a id="database-version-link" href="https://ftp.ncbi.nlm.nih.gov/pathogen/Antimicrobial_resistance/AMRFinderPlus/database/latest/changelogs/{{ database_version }}.txt" target="_blank" rel="noopener"><code><span id="database-version-text">{{ database_version }}</span></code></a>{% else %}<code><span id="database-version-text">{{ database_version }}</span></code>{% endif %}</span> | AMRrules <code><span id="amrrules-version-text">{% if amrrules_version and amrrules_version not in ['unknown', 'pending', 'Run job to refresh', 'Error retrieving version'] %}v{{ amrrules_version }}{% else %}{{ amrrules_version }}{% endif %}</span></code>
     </div>
   </header>
 
@@ -285,11 +285,34 @@
                 workerDisplay.textContent = ' | Worker v' + data.worker_version;
               }
             }
-            if (data.software_version && data.software_version !== 'unknown') {
+            if (data.software_version && !['unknown', 'pending', 'Run job to refresh', 'Error retrieving version'].includes(data.software_version)) {
               const softText = document.getElementById('software-version-text');
               const softLink = document.getElementById('software-version-link');
+              const softUrl = 'https://github.com/ncbi/amr/releases/tag/amrfinder_v' + data.software_version;
+              if (softLink) {
+                if (softText) softText.textContent = data.software_version;
+                softLink.href = softUrl;
+              } else {
+                const container = document.getElementById('software-version-container');
+                if (container) {
+                  const link = document.createElement('a');
+                  link.id = 'software-version-link';
+                  link.href = softUrl;
+                  link.target = '_blank';
+                  link.rel = 'noopener';
+                  const code = document.createElement('code');
+                  code.appendChild(document.createTextNode('v'));
+                  const span = document.createElement('span');
+                  span.id = 'software-version-text';
+                  span.textContent = data.software_version;
+                  code.appendChild(span);
+                  link.appendChild(code);
+                  container.replaceChildren(link);
+                }
+              }
+            } else if (data.software_version) {
+              const softText = document.getElementById('software-version-text');
               if (softText) softText.textContent = data.software_version;
-              if (softLink) softLink.href = 'https://github.com/ncbi/amr/releases/tag/amrfinder_v' + data.software_version;
             }
             if (data.database_version && !['unknown', 'pending', 'Run job to refresh', 'Error retrieving version'].includes(data.database_version)) {
               const dbText = document.getElementById('database-version-text');
@@ -315,7 +338,10 @@
                 }
               }
             }
-            if (data.amrrules_version && data.amrrules_version !== 'unknown') {
+            if (data.amrrules_version && !['unknown', 'pending', 'Run job to refresh', 'Error retrieving version'].includes(data.amrrules_version)) {
+              const amrText = document.getElementById('amrrules-version-text');
+              if (amrText) amrText.textContent = 'v' + data.amrrules_version;
+            } else if (data.amrrules_version) {
               const amrText = document.getElementById('amrrules-version-text');
               if (amrText) amrText.textContent = data.amrrules_version;
             }

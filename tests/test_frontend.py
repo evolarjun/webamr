@@ -64,6 +64,8 @@ def teardown_module(module):
         main._publisher = None
         main.cached_db_version = None
         main.cached_software_version = None
+        main.cached_amrrules_version = None
+        main.cached_versions_updated_at = None
     # Ensure later imports (for integration tests) get a fresh module instance.
     sys.modules.pop("main", None)
     for p in patchers:
@@ -120,6 +122,7 @@ class TestIndex:
         main.cached_db_version = None
         main.cached_software_version = None
         main.cached_amrrules_version = None
+        main.cached_versions_updated_at = None
 
         # Default: all version blobs exist
         db_blob = _make_blob(exists=True, content=b"2024-01-01.2")
@@ -278,6 +281,78 @@ class TestIndex:
         assert b"FASTQ" in resp.data
         assert b"GenBank" in resp.data
         assert b"##gff" in resp.data
+
+    def test_versions_cached_within_ttl(self):
+        new_db_blob = _make_blob(exists=True, content=b"2025-02-02.1")
+        new_sw_blob = _make_blob(exists=True, content=b"4.3.0")
+        new_amr_blob = _make_blob(exists=True, content=b"2.0.0")
+
+        with patch("main.time.monotonic", return_value=1000.0):
+            resp1 = client.get("/")
+        assert resp1.status_code == 200
+        assert b"2024-01-01.2" in resp1.data
+        assert b"4.2.7" in resp1.data
+        assert b"1.2.3" in resp1.data
+
+        MOCK_STORAGE.bucket.return_value.blob.side_effect = lambda name: (
+            new_db_blob if "database_version" in name else (new_sw_blob if "software_version" in name else new_amr_blob)
+        )
+        with patch("main.time.monotonic", return_value=1000.0 + 14 * 60):
+            resp2 = client.get("/")
+        assert resp2.status_code == 200
+        assert b"2024-01-01.2" in resp2.data
+        assert b"4.2.7" in resp2.data
+        assert b"1.2.3" in resp2.data
+        assert b"2025-02-02.1" not in resp2.data
+
+    def test_versions_refresh_after_ttl_expires(self):
+        new_db_blob = _make_blob(exists=True, content=b"2025-02-02.1")
+        new_sw_blob = _make_blob(exists=True, content=b"4.3.0")
+        new_amr_blob = _make_blob(exists=True, content=b"2.0.0")
+
+        with patch("main.time.monotonic", return_value=1000.0):
+            resp1 = client.get("/")
+        assert resp1.status_code == 200
+        assert b"2024-01-01.2" in resp1.data
+
+        MOCK_STORAGE.bucket.return_value.blob.side_effect = lambda name: (
+            new_db_blob if "database_version" in name else (new_sw_blob if "software_version" in name else new_amr_blob)
+        )
+        with patch("main.time.monotonic", return_value=1000.0 + 15 * 60):
+            resp2 = client.get("/")
+        assert resp2.status_code == 200
+        assert b"2025-02-02.1" in resp2.data
+        assert b"4.3.0" in resp2.data
+        assert b"2.0.0" in resp2.data
+
+    def test_versions_refresh_error_falls_back_to_stale_cache(self):
+        new_db_blob = _make_blob(exists=True, content=b"2025-02-02.1")
+        new_sw_blob = _make_blob(exists=True, content=b"4.3.0")
+        new_amr_blob = _make_blob(exists=True, content=b"2.0.0")
+
+        with patch("main.time.monotonic", return_value=1000.0):
+            resp1 = client.get("/")
+        assert resp1.status_code == 200
+        assert b"2024-01-01.2" in resp1.data
+
+        MOCK_STORAGE.bucket.return_value.blob.side_effect = Exception("Transient GCS error")
+        with patch("main.time.monotonic", return_value=1000.0 + 15 * 60):
+            resp2 = client.get("/")
+        assert resp2.status_code == 200
+        assert b"Error retrieving version" not in resp2.data
+        assert b"2024-01-01.2" in resp2.data
+        assert b"4.2.7" in resp2.data
+        assert b"1.2.3" in resp2.data
+
+        MOCK_STORAGE.bucket.return_value.blob.side_effect = lambda name: (
+            new_db_blob if "database_version" in name else (new_sw_blob if "software_version" in name else new_amr_blob)
+        )
+        with patch("main.time.monotonic", return_value=1000.0 + 15 * 60 + 1):
+            resp3 = client.get("/")
+        assert resp3.status_code == 200
+        assert b"2025-02-02.1" in resp3.data
+        assert b"4.3.0" in resp3.data
+        assert b"2.0.0" in resp3.data
 
 
 # ---------------------------------------------------------------------------
@@ -682,6 +757,29 @@ class TestGetResults:
         data = resp.get_json()
         assert data["error_summary"] == summary
         assert "Invalid FASTA format (detected FASTQ)" in data["error"]
+
+    def test_get_results_failed_job_returns_recorded_versions(self):
+        blob = _make_blob(exists=False)
+        MOCK_STORAGE.bucket.return_value.blob.side_effect = None
+        MOCK_STORAGE.bucket.return_value.blob.return_value = blob
+
+        mock_doc = MagicMock(exists=True)
+        mock_doc.to_dict.return_value = {
+            "status": "Failed",
+            "error_message": "amrfinder crashed",
+            "software_version": "3.12.0",
+            "database_version": "2024-05-02.1",
+            "amrrules_version": "0.3.1",
+            "worker_version": "0.2.41",
+        }
+        MOCK_FIRESTORE.collection.return_value.document.return_value.get.return_value = mock_doc
+        resp = client.get("/get-results/failed-job-versions")
+        assert resp.status_code == 500
+        data = resp.get_json()
+        assert data["software_version"] == "3.12.0"
+        assert data["database_version"] == "2024-05-02.1"
+        assert data["amrrules_version"] == "0.3.1"
+        assert data["worker_version"] == "0.2.41"
 
     def test_hierarchy_node_is_linked(self):
         content = (
@@ -1608,6 +1706,66 @@ class TestAMRrulesIntegration:
         assert resp.status_code == 200
         assert b"database-version-link" not in resp.data
 
+    def test_results_page_falls_back_to_unknown_when_versions_not_recorded(self):
+        main.cached_db_version = "2026-01-01.1"
+        main.cached_software_version = "4.2.7"
+        main.cached_amrrules_version = "0.5.0"
+        main.cached_versions_updated_at = main.time.monotonic()
+        try:
+            doc = MagicMock()
+            doc.exists = True
+            doc.to_dict.return_value = {
+                "job_id": "legacy-no-versions",
+                "status": "Completed",
+                "result_uri": "gs://bucket/results.tsv",
+                "created_at": datetime(2026, 5, 29, 9, 0, 0, tzinfo=timezone.utc),
+            }
+            MOCK_FIRESTORE.collection.return_value.document.return_value.get.return_value = doc
+            mock_blob = _make_blob(exists=True, content=b"Gene\tDrug\n")
+            MOCK_STORAGE.bucket.return_value.blob.side_effect = None
+            MOCK_STORAGE.bucket.return_value.blob.return_value = mock_blob
+
+            resp = client.get("/results/legacy-no-versions")
+            assert resp.status_code == 200
+            assert b"2026-01-01.1" not in resp.data
+            assert b"4.2.7" not in resp.data
+            assert b"0.5.0" not in resp.data
+            assert b'<span id="software-version-text">unknown</span>' in resp.data
+            assert b'<span id="database-version-text">unknown</span>' in resp.data
+            assert b'<span id="amrrules-version-text">unknown</span>' in resp.data
+            assert b"software-version-link" not in resp.data
+            assert b"database-version-link" not in resp.data
+            assert b"vunknown" not in resp.data
+        finally:
+            main.cached_db_version = None
+            main.cached_software_version = None
+            main.cached_amrrules_version = None
+            main.cached_versions_updated_at = None
+
+    def test_results_page_partial_versions_falls_back_missing_fields_to_unknown(self):
+        doc = MagicMock()
+        doc.exists = True
+        doc.to_dict.return_value = {
+            "job_id": "partial-versions",
+            "status": "Completed",
+            "result_uri": "gs://bucket/results.tsv",
+            "software_version": "4.0.0",
+            "database_version": None,
+            "created_at": datetime(2026, 5, 29, 9, 0, 0, tzinfo=timezone.utc),
+        }
+        MOCK_FIRESTORE.collection.return_value.document.return_value.get.return_value = doc
+        mock_blob = _make_blob(exists=True, content=b"Gene\tDrug\n")
+        MOCK_STORAGE.bucket.return_value.blob.side_effect = None
+        MOCK_STORAGE.bucket.return_value.blob.return_value = mock_blob
+
+        resp = client.get("/results/partial-versions")
+        assert resp.status_code == 200
+        assert b'id="software-version-link"' in resp.data
+        assert b"4.0.0" in resp.data
+        assert b"database-version-link" not in resp.data
+        assert b'<span id="database-version-text">unknown</span>' in resp.data
+        assert b'<span id="amrrules-version-text">unknown</span>' in resp.data
+
     def test_get_results_returns_recorded_versions(self):
         """GET /get-results/<id> returns recorded software, db, and amrrules versions."""
         doc = MagicMock()
@@ -1631,6 +1789,39 @@ class TestAMRrulesIntegration:
         assert data["database_version"] == "2024-05-02.1"
         assert data["amrrules_version"] == "0.3.1"
         assert data["worker_version"] == "0.2.16"
+
+    def test_results_page_failed_job_renders_stored_job_versions(self):
+        """Failed results page prioritizes versions recorded in Firestore over global config versions."""
+        main.cached_db_version = "9999-01-01.1"
+        main.cached_software_version = "9.9.9"
+        main.cached_amrrules_version = "9.9.9"
+        try:
+            doc = MagicMock()
+            doc.exists = True
+            doc.to_dict.return_value = {
+                "job_id": "failed-job-stored-ver",
+                "status": "Failed",
+                "error_message": "amrfinder crashed",
+                "software_version": "3.10.5",
+                "database_version": "2023-08-08.1",
+                "amrrules_version": "0.1.2",
+                "worker_version": "0.2.41",
+                "created_at": datetime(2026, 5, 29, 9, 0, 0, tzinfo=timezone.utc),
+            }
+            MOCK_FIRESTORE.collection.return_value.document.return_value.get.return_value = doc
+            MOCK_STORAGE.bucket.return_value.blob.side_effect = None
+            MOCK_STORAGE.bucket.return_value.blob.return_value = _make_blob(exists=False)
+
+            resp = client.get("/results/failed-job-stored-ver")
+            assert resp.status_code == 200
+            assert b"3.10.5" in resp.data
+            assert b"2023-08-08.1" in resp.data
+            assert b"0.1.2" in resp.data
+            assert b"Worker v0.2.41" in resp.data
+        finally:
+            main.cached_db_version = None
+            main.cached_software_version = None
+            main.cached_amrrules_version = None
 
 
 # ---------------------------------------------------------------------------

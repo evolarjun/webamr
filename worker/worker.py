@@ -883,7 +883,14 @@ def handle_pubsub_push():
 
     try:
         _log(job_id, "Updating status to Processing...")
-        doc_ref.update({"status": "Processing"})
+        versions = get_installed_versions()
+        doc_ref.update({
+            "status": "Processing",
+            "worker_version": APP_VERSION,
+            "software_version": versions.get("software_version"),
+            "database_version": versions.get("database_version"),
+            "amrrules_version": versions.get("amrrules_version"),
+        })
 
         def _decompress_if_gzipped(local_path, display_name=None):
             if local_path and local_path.endswith(".gz"):
@@ -1009,14 +1016,9 @@ def handle_pubsub_push():
             upload_blob(local_stderr, f"results/{job_id}/stderr.txt")
 
         # Mark job as completed
-        versions = get_installed_versions()
         update_data = {
             "status": "Completed",
             "result_uri": f"gs://{OUTPUT_BUCKET}/results/{job_id}/results.tsv",
-            "worker_version": APP_VERSION,
-            "software_version": versions.get("software_version"),
-            "database_version": versions.get("database_version"),
-            "amrrules_version": versions.get("amrrules_version"),
             "error_message": None,
             "error_summary": None,
             "amrrules_error": amrrules_error_msg,

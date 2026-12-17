@@ -699,11 +699,67 @@ class TestHandlePubsubPush:
         flask_client.post("/", json=_make_push_body(job_id="job-xyz"))
 
         update_calls = [c[0][0] for c in mock_doc.update.call_args_list if c[0]]
+        processing_call = next(c for c in update_calls if c.get("status") == "Processing")
+        assert processing_call["software_version"] == "4.0.1"
+        assert processing_call["database_version"] == "2024-01-01.1"
+        assert processing_call["amrrules_version"] == "0.1.0"
+        assert processing_call["worker_version"] == worker.APP_VERSION
+
         completed_call = next(c for c in update_calls if c.get("status") == "Completed")
-        assert completed_call["software_version"] == "4.0.1"
-        assert completed_call["database_version"] == "2024-01-01.1"
-        assert completed_call["amrrules_version"] == "0.1.0"
-        assert completed_call["worker_version"] == worker.APP_VERSION
+        for key in ("software_version", "database_version", "amrrules_version", "worker_version"):
+            assert key not in completed_call
+
+    @patch("worker.get_installed_versions", return_value={"software_version": "4.0.1", "database_version": "2024-01-01.1", "amrrules_version": "0.1.0"})
+    @patch("worker.download_blob")
+    def test_failed_job_records_versions_before_amrfinder(self, mock_dl, mock_ver):
+        call_order = []
+        mock_doc = MagicMock()
+
+        def record_update(data):
+            call_order.append(("update", data.get("status")))
+
+        mock_doc.update.side_effect = record_update
+        worker.get_firestore_client().collection.return_value.document.return_value = mock_doc
+
+        def fail_amrfinder(**kwargs):
+            call_order.append(("run_amrfinder", None))
+            raise Exception("amrfinder crashed")
+
+        with patch("worker.run_amrfinder", side_effect=fail_amrfinder):
+            resp = flask_client.post("/", json=_make_push_body(job_id="job-fail-ver"))
+
+        assert resp.status_code == 200
+        assert call_order == [
+            ("update", "Processing"),
+            ("run_amrfinder", None),
+            ("update", "Failed"),
+        ]
+
+        update_calls = [c[0][0] for c in mock_doc.update.call_args_list if c[0]]
+        processing_call = next(c for c in update_calls if c.get("status") == "Processing")
+        assert processing_call["software_version"] == "4.0.1"
+        assert processing_call["database_version"] == "2024-01-01.1"
+        assert processing_call["amrrules_version"] == "0.1.0"
+        assert processing_call["worker_version"] == worker.APP_VERSION
+
+    @patch("worker.get_installed_versions", return_value={"software_version": "4.0.1", "database_version": "2024-01-01.1", "amrrules_version": "0.1.0"})
+    @patch("worker.download_blob", side_effect=Exception("GCS download failed"))
+    def test_download_failure_still_records_versions(self, mock_dl, mock_ver):
+        mock_doc = MagicMock()
+        worker.get_firestore_client().collection.return_value.document.return_value = mock_doc
+
+        resp = flask_client.post("/", json=_make_push_body(job_id="job-dl-fail"))
+
+        assert resp.status_code == 200
+        update_calls = [c[0][0] for c in mock_doc.update.call_args_list if c[0]]
+        processing_call = next(c for c in update_calls if c.get("status") == "Processing")
+        assert processing_call["software_version"] == "4.0.1"
+        assert processing_call["database_version"] == "2024-01-01.1"
+        assert processing_call["amrrules_version"] == "0.1.0"
+        assert processing_call["worker_version"] == worker.APP_VERSION
+
+        failed_call = next(c for c in update_calls if c.get("status") == "Failed")
+        assert "GCS download failed" in failed_call["error_message"]
 
     @patch("worker.run_amrfinder", side_effect=Exception("amrfinder crashed"))
     @patch("worker.download_blob")

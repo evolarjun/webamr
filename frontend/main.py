@@ -289,9 +289,11 @@ def send_pubsub_message(message):
         print(f"Error publishing message: {e}")
 
 # Cache the database version to avoid fetching it on every page load
+VERSION_CACHE_TTL_SECONDS = 15 * 60
 cached_db_version = None
 cached_software_version = None
 cached_amrrules_version = None
+cached_versions_updated_at = None
 
 @app.context_processor
 def inject_version():
@@ -303,28 +305,40 @@ def version_info():
 
 def _get_versions():
     """Retrieve or cache AMRFinderPlus DB, software, and AMRrules versions from GCS."""
-    global cached_db_version, cached_software_version, cached_amrrules_version
-    if not cached_db_version or not cached_software_version or not cached_amrrules_version:
+    global cached_db_version, cached_software_version, cached_amrrules_version, cached_versions_updated_at
+    now = time.monotonic()
+    cache_valid = (
+        cached_versions_updated_at is not None
+        and (now - cached_versions_updated_at) < VERSION_CACHE_TTL_SECONDS
+        and cached_db_version
+        and cached_software_version
+        and cached_amrrules_version
+    )
+    if not cache_valid:
         try:
             storage_client = get_storage_client()
             bucket = storage_client.bucket(OUTPUT_BUCKET)
             try:
-                if not cached_db_version:
-                    blob = bucket.blob("config/database_version.txt")
-                    cached_db_version = blob.download_as_string().decode('utf-8').strip()
-                if not cached_software_version:
-                    blob = bucket.blob("config/software_version.txt")
-                    cached_software_version = blob.download_as_string().decode('utf-8').strip()
-                if not cached_amrrules_version:
-                    try:
-                        blob = bucket.blob("config/amrrules_version.txt")
-                        cached_amrrules_version = blob.download_as_string().decode('utf-8').strip()
-                    except NotFound:
-                        cached_amrrules_version = "Run job to refresh"
+                db_v = bucket.blob("config/database_version.txt").download_as_string().decode('utf-8').strip()
+                soft_v = bucket.blob("config/software_version.txt").download_as_string().decode('utf-8').strip()
+                try:
+                    amrrules_v = bucket.blob("config/amrrules_version.txt").download_as_string().decode('utf-8').strip()
+                except NotFound:
+                    amrrules_v = "Run job to refresh"
+                cached_db_version = db_v
+                cached_software_version = soft_v
+                cached_amrrules_version = amrrules_v
+                cached_versions_updated_at = now
             except NotFound:
                 return "Run job to refresh", "Run job to refresh", "Run job to refresh"
         except Exception as e:
             print(f"Error fetching versions: {e}")
+            if cached_db_version and cached_software_version and cached_amrrules_version:
+                return (
+                    cached_db_version,
+                    cached_software_version,
+                    cached_amrrules_version,
+                )
             return "Error retrieving version", "Error retrieving version", "Error retrieving version"
     return (
         cached_db_version or "unknown",
@@ -707,16 +721,9 @@ def results_page(job_id):
         except Exception as e:
             print(f"Error calculating retention date: {e}")
 
-    db_v = job_data.get("database_version")
-    soft_v = job_data.get("software_version")
-    amrrules_v = job_data.get("amrrules_version")
-
-    # Fallback to current config versions only for legacy jobs that didn't record them
-    if not db_v or not soft_v or not amrrules_v:
-        curr_db_v, curr_soft_v, curr_amrrules_v = _get_versions()
-        db_v = db_v or curr_db_v
-        soft_v = soft_v or curr_soft_v
-        amrrules_v = amrrules_v or curr_amrrules_v
+    db_v = job_data.get("database_version") or "unknown"
+    soft_v = job_data.get("software_version") or "unknown"
+    amrrules_v = job_data.get("amrrules_version") or "unknown"
 
     parameters = job_data.get("parameters")
     if not isinstance(parameters, dict):
@@ -754,7 +761,7 @@ def results_page(job_id):
         amrrules_error=amrrules_error,
         created_at=job_data.get("created_at").isoformat() if hasattr(job_data.get("created_at"), "isoformat") else None,
         retention_date=retention_date_str,
-        worker_version=job_data.get("worker_version", "unknown"),
+        worker_version=job_data.get("worker_version") or "unknown",
         database_version=db_v,
         software_version=soft_v,
         amrrules_version=amrrules_v,
@@ -782,6 +789,10 @@ def return_results(user_id):
                 'error': resp_err,
                 'error_summary': error_summary,
                 'stderr_available': stderr_available,
+                'worker_version': job_data.get('worker_version', 'unknown'),
+                'software_version': job_data.get('software_version'),
+                'database_version': job_data.get('database_version'),
+                'amrrules_version': job_data.get('amrrules_version'),
             }), 500
         if status in ("Queued", "Processing"):
             return jsonify({'status': status}), 200
