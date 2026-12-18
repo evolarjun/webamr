@@ -124,12 +124,6 @@
     {% if protein_available %}
     <p><a href="/protein/{{ job_id }}" target="_blank">Download Protein FASTA</a></p>
     {% endif %}
-    {% if amrrules_summary_available %}
-    <p><a href="/amrrules-summary/{{ job_id }}">amrrules_genome_summary.tsv</a></p>
-    {% endif %}
-    {% if amrrules_interpreted_available %}
-    <p><a href="/amrrules-interpreted/{{ job_id }}">amrrules_interpreted.tsv</a></p>
-    {% endif %}
     {% if amrrules_error %}
     <p class="error"><strong>AMRrules notice:</strong></p>
     <pre class="error-output">{{ amrrules_error }}</pre>
@@ -445,16 +439,6 @@
                 const protLink = document.createElement('p');
                 protLink.innerHTML = '<a href="/protein/' + jobId + '" target="_blank">Download Protein FASTA</a>';
                 resultsDiv.appendChild(protLink);
-              }
-              if (data.amrrules_summary_available) {
-                const summaryLink = document.createElement('p');
-                summaryLink.innerHTML = '<a href="/amrrules-summary/' + jobId + '">amrrules_genome_summary.tsv</a>';
-                resultsDiv.appendChild(summaryLink);
-              }
-              if (data.amrrules_interpreted_available) {
-                const interpLink = document.createElement('p');
-                interpLink.innerHTML = '<a href="/amrrules-interpreted/' + jobId + '">amrrules_interpreted.tsv</a>';
-                resultsDiv.appendChild(interpLink);
               }
               if (data.amrrules_error) {
                 const amrError = document.createElement('p');

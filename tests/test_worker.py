@@ -197,8 +197,9 @@ class TestRunAmrfinder:
         mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
         worker.run_amrfinder(nuc_input="/tmp/in.fasta", prot_input=None, gff_input=None, output_tsv="/tmp/out.tsv", stderr_path="/tmp/stderr.txt", nucleotide_path="/tmp/nuc.fna", protein_path="/tmp/prot.faa", params={"organism": "Salmonella"})
         cmd = mock_run.call_args[0][0]
-        assert "-O" in cmd
-        assert "Salmonella" in cmd
+        assert "--organism" in cmd
+        assert "-O" not in cmd
+        assert cmd[cmd.index("--organism") + 1] == "Salmonella"
 
     @patch("builtins.open", mock_open())
     @patch("worker.subprocess.run")
@@ -440,7 +441,10 @@ class TestDiagnoseAmrfinderFailure:
             params={"annotation_format": "standard"},
         )
         assert "mismatch" in summary["title"].lower()
-        assert "gnl|Prokka|ABC_00001" in summary["explanation"]
+        assert "gnl|Prokka|ABC_00001" not in summary["explanation"]
+        assert "gff_check.cpp" not in summary["explanation"]
+        assert "(" not in summary["explanation"]
+        assert "standard" in summary["explanation"]
         assert "standard" in summary["suggestion"]
         assert "prokka" in summary["suggestion"]
 
@@ -471,6 +475,8 @@ class TestDiagnoseAmrfinderFailure:
         )
         assert "GFF3" in summary_no_file["title"]
         assert "9 tab-separated" in summary_no_file["explanation"]
+        assert "line 10" not in summary_no_file["explanation"]
+        assert "(" not in summary_no_file["explanation"]
         assert "tab-delimited" in summary_no_file["suggestion"]
 
     def test_detects_nucleotide_in_protein_slot_on_disk(self, tmp_path):
@@ -563,6 +569,27 @@ class TestDiagnoseAmrfinderFailure:
         assert "/tmp/job-123" not in summary["explanation"]
         assert "original_reads.fastq" in summary["explanation"]
         assert "amrfinder.tsv" in summary["explanation"]
+
+    def test_plain_language_explanations_omit_raw_technical_parentheticals(self):
+        char_summary = worker.diagnose_amrfinder_failure(
+            stdout="",
+            stderr="*** ERROR ***\nfasta_check.cpp: Wrong nucleotide character 'Z' at line 2",
+            returncode=1,
+        )
+        assert char_summary["title"] == "Invalid character in FASTA sequence"
+        assert "fasta_check.cpp" not in char_summary["explanation"]
+        assert "Wrong nucleotide character" not in char_summary["explanation"]
+        assert "(" not in char_summary["explanation"]
+
+        id_summary = worker.diagnose_amrfinder_failure(
+            stdout="",
+            stderr="*** ERROR ***\nfasta_check.cpp: Duplicate sequence identifier 'seq1'",
+            returncode=1,
+        )
+        assert id_summary["title"] == "Invalid or duplicate FASTA sequence identifier"
+        assert "fasta_check.cpp" not in id_summary["explanation"]
+        assert "'seq1'" not in id_summary["explanation"]
+        assert "(" not in id_summary["explanation"]
 
 
 # ---------------------------------------------------------------------------

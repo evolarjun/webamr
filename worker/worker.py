@@ -489,10 +489,9 @@ def diagnose_amrfinder_failure(
     ):
         for diag in file_checks:
             return diag
-        detail = sanitized_error or "An unexpected sequence character was encountered."
         return _format_summary(
             "Invalid character in FASTA sequence",
-            f"AMRFinderPlus rejected a sequence character ({detail}).",
+            "AMRFinderPlus rejected an invalid sequence character in the uploaded FASTA file.",
             "Check that nucleotide files contain only standard IUPAC DNA bases and protein files contain only standard amino acid letters, and verify you did not upload a protein file in the nucleotide field (or vice versa).",
         )
 
@@ -504,10 +503,9 @@ def diagnose_amrfinder_failure(
         or "locus_tag" in lower_combined
     ):
         annotation_format = params.get("annotation_format") or "standard"
-        detail = sanitized_error or "Protein or sequence IDs did not match the GFF file."
         return _format_summary(
             "Protein or sequence ID mismatch between GFF and FASTA",
-            f"AMRFinderPlus could not match identifiers between your GFF and FASTA files ({detail}). Current annotation format: '{annotation_format}'.",
+            f"AMRFinderPlus could not match identifiers between your GFF and FASTA files. Current annotation format: '{annotation_format}'.",
             f"Make sure the GFF file and FASTA file(s) came from the same genome annotation run, and verify that the 'Annotation format' setting (currently '{annotation_format}') matches the tool that generated your files (for example: prokka, bakta, pgap, or standard).",
         )
 
@@ -525,10 +523,9 @@ def diagnose_amrfinder_failure(
                 f"The GFF annotation file '{gff_label}' includes an embedded '##FASTA' sequence section, which AMRFinderPlus cannot parse as GFF3 annotation rows with the current annotation format.",
                 "Verify that 'Annotation format' matches your annotation tool, or remove the '##FASTA' section and everything after it from your GFF file (for example, Prokka GFF files often append contigs at the end).",
             )
-        detail = sanitized_error or "Malformed GFF3 line."
         return _format_summary(
             "Invalid GFF3 annotation file format",
-            f"AMRFinderPlus could not parse the GFF annotation file ({detail}). GFF3 requires 9 tab-separated columns per feature line.",
+            "AMRFinderPlus could not parse the GFF annotation file. GFF3 requires 9 tab-separated columns per feature line.",
             "Provide a valid tab-delimited GFF3 annotation file (9 columns per feature line) without trailing '##FASTA' sequences, and ensure the 'Annotation format' matches your annotation pipeline.",
         )
 
@@ -537,10 +534,9 @@ def diagnose_amrfinder_failure(
         or "duplicate" in lower_combined
         or ("identifier" in lower_combined and "fasta_check" in lower_combined)
     ):
-        detail = sanitized_error or "Invalid or duplicate FASTA header identifier."
         return _format_summary(
             "Invalid or duplicate FASTA sequence identifier",
-            f"AMRFinderPlus found a problem with a FASTA header identifier ({detail}).",
+            "AMRFinderPlus found an invalid or duplicate FASTA header identifier.",
             "Ensure every '>' header line in your FASTA file starts with a unique, non-empty sequence ID without illegal characters.",
         )
 
@@ -618,7 +614,7 @@ def run_amrfinder(
 
     organism = params.get("organism")
     if organism:
-        cmd.extend(["-O", organism])
+        cmd.extend(["--organism", organism])
 
     ident_min = params.get("ident_min")
     if ident_min is not None:

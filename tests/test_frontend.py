@@ -265,11 +265,14 @@ class TestIndex:
         assert b'id="gff-file-warning"' in resp.data
 
     def test_style_css_warning_empty_and_compact_grid(self):
-        """style.css should hide empty warning helpers and use compact grid row-gap."""
+        """style.css should hide empty warning helpers and use readable form/label spacing."""
         resp = client.get("/static/css/style.css")
         assert resp.status_code == 200
         assert b".warning-text:empty" in resp.data
-        assert b"row-gap: 13px;" in resp.data
+        assert b"row-gap: 18px;" in resp.data
+        assert b"line-height: 1.4;" in resp.data
+        assert b"line-height: 1.35;" in resp.data
+        assert b"line-height: 2.2;" not in resp.data
 
     def test_index_contains_client_side_format_checking_script(self):
         """Index page should include the client-side format sniffing and decompression script."""
@@ -1649,13 +1652,37 @@ class TestAMRrulesIntegration:
 
         resp = client.get("/results/amr-job-123")
         assert resp.status_code == 200
-        assert b"amrrules_genome_summary.tsv" in resp.data
-        assert b"amrrules_interpreted.tsv" in resp.data
-        assert b'<a href="/amrrules-summary/amr-job-123">amrrules_genome_summary.tsv</a>' in resp.data
-        assert b'<a href="/amrrules-interpreted/amr-job-123">amrrules_interpreted.tsv</a>' in resp.data
+        summary_link = b'<a href="/amrrules-summary/amr-job-123">amrrules_genome_summary.tsv</a>'
+        interpreted_link = b'<a href="/amrrules-interpreted/amr-job-123">amrrules_interpreted.tsv</a>'
+        assert resp.data.count(summary_link) == 1
+        assert resp.data.count(interpreted_link) == 1
+        table_idx = resp.data.index(b"<table")
+        assert resp.data.index(summary_link) < table_idx
+        assert resp.data.index(interpreted_link) < table_idx
         assert b'<a href="/stderr/amr-job-123" target="_blank">Run log</a>' in resp.data
         assert b"AMRFinderPlus" in resp.data
         assert b"database version" in resp.data
+
+    def test_results_page_polling_script_places_amrrules_links_only_above_table(self):
+        """Polling script renders amrrules links above data.result without duplicating them below."""
+        doc = MagicMock()
+        doc.exists = True
+        doc.to_dict.return_value = {
+            "job_id": "amr-job-pending",
+            "status": "Pending",
+            "created_at": datetime(2026, 5, 29, 9, 0, 0, tzinfo=timezone.utc)
+        }
+        MOCK_FIRESTORE.collection.return_value.document.return_value.get.return_value = doc
+
+        resp = client.get("/results/amr-job-pending")
+        assert resp.status_code == 200
+        assert resp.data.count(b"/amrrules-summary/") == 1
+        assert resp.data.count(b"/amrrules-interpreted/") == 1
+        result_idx = resp.data.index(b"resultsDiv.insertAdjacentHTML('beforeend', data.result);")
+        assert resp.data.index(b"/amrrules-summary/") < result_idx
+        assert resp.data.index(b"/amrrules-interpreted/") < result_idx
+        assert b"summaryLink" not in resp.data
+        assert b"interpLink" not in resp.data
 
     def test_results_page_renders_stored_job_versions(self):
         """Results page prioritizes versions recorded in Firestore over global config versions."""

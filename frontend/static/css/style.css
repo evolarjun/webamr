@@ -54,7 +54,7 @@ body {
 }
 
 form {
-  line-height: 2.2;
+  line-height: 1.4;
 }
 
 h1,
@@ -346,7 +346,7 @@ button:hover {
   display: grid;
   grid-template-columns: 240px 1fr;
   column-gap: 20px;
-  row-gap: 13px;
+  row-gap: 18px;
   align-items: start;
   max-width: 1000px;
   margin-top: 8px;
@@ -358,6 +358,7 @@ button:hover {
   text-align: right;
   padding-top: 4px;
   color: var(--fg);
+  line-height: 1.35;
 }
 
 .opt1-valign-center {
